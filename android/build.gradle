@@ -1,0 +1,87 @@
+buildscript {
+  ext.FaceVerification = [
+    kotlinVersion: "2.0.21",
+    minSdkVersion: 24,
+    compileSdkVersion: 36
+  ]
+
+  ext.getExtOrDefault = { prop ->
+    if (rootProject.ext.has(prop)) {
+      return rootProject.ext.get(prop)
+    }
+
+    return FaceVerification[prop]
+  }
+
+  repositories {
+    google()
+    mavenCentral()
+  }
+
+  dependencies {
+    classpath "com.android.tools.build:gradle:8.7.2"
+    // noinspection DifferentKotlinGradleVersion
+    classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:${getExtOrDefault('kotlinVersion')}"
+    // Ships the Compose compiler plugin applied below; since Kotlin 2.0 it is versioned with
+    // Kotlin but published separately from kotlin-gradle-plugin.
+    classpath "org.jetbrains.kotlin:compose-compiler-gradle-plugin:${getExtOrDefault('kotlinVersion')}"
+  }
+}
+
+
+apply plugin: "com.android.library"
+apply plugin: "kotlin-android"
+apply plugin: "org.jetbrains.kotlin.plugin.compose"
+
+apply plugin: "com.facebook.react"
+
+android {
+  namespace "com.faceverification"
+
+  compileSdkVersion getExtOrDefault("compileSdkVersion")
+
+  defaultConfig {
+    minSdkVersion getExtOrDefault("minSdkVersion")
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+
+  buildFeatures {
+    compose true
+  }
+}
+
+dependencies {
+  implementation "com.facebook.react:react-android"
+
+  // Owns all camera capture, liveness challenge and anti-spoofing logic; the module only
+  // presents its FaceLivenessDetector Compose function, hence the Compose UI dependency.
+  // At 1.10.0+, liveness depends on com.google.ai.edge.litert instead of org.tensorflow's
+  // tensorflow-lite/-support (Google renamed/relocated the library), which fixes the AGP
+  // manifest-merger collision downstream consumers hit on 1.4.2's org.tensorflow.lite pair
+  // (see #55/#56) — litert/litert-api no longer share a manifest package. litert-support and
+  // litert-support-api still do, unfixed even at the latest 1.4.2 (verified against the actual
+  // AARs), so exclude the base litert-support: its classes.jar is an empty stub — every real
+  // class (TensorImage, Model, TensorBuffer, ...) lives in litert-support-api, which is added
+  // directly below to replace it.
+  implementation("com.amplifyframework.ui:liveness:1.10.0") {
+    exclude group: "com.google.ai.edge.litert", module: "litert-support"
+  }
+  implementation "com.google.ai.edge.litert:litert-support-api:1.4.1"
+  // A BOM imported inside liveness's own POM only manages liveness's internal dependency
+  // versions as published; it does not propagate to our own, separately-declared Compose
+  // dependencies below, so they must be pinned explicitly. 1.7.8 is the same Compose release
+  // train a consumer app already runs in production against this
+  // same liveness:1.10.0 / aws-auth-cognito:2.38.1 pair.
+  implementation "androidx.compose.ui:ui:1.7.8"
+  // Amplify's PhotosensitivityView uses Icons.Outlined; declared explicitly rather than relying
+  // on it resolving transitively, since Amplify has had to "reintroduce" this dependency before.
+  implementation "androidx.compose.material:material-icons-extended:1.7.8"
+
+  // Supplies the Cognito Identity Pool credentials the liveness session authenticates with,
+  // pinned to the same 2.38.1 Amplify line com.amplifyframework.ui:liveness:1.10.0 resolves.
+  implementation "com.amplifyframework:aws-auth-cognito:2.38.1"
+}

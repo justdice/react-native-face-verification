@@ -1,0 +1,32 @@
+name: Pre-release
+
+on:
+  workflow_dispatch:
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Build package
+        run: yarn prepare
+
+      - name: Pack tarball
+        id: pack
+        run: |
+          mkdir -p pack-output
+          npm pack --pack-destination ./pack-output
+          echo "filename=$(ls pack-output)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload tarball artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.pack.outputs.filename }}
+          path: pack-output/${{ steps.pack.outputs.filename }}
+          retention-days: 14

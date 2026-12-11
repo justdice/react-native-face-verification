@@ -1,0 +1,217 @@
+name: CI
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Lint files
+        run: yarn lint
+
+      - name: Typecheck files
+        run: yarn typecheck
+
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Run unit tests
+        run: yarn test
+
+  build-library:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Build package
+        run: yarn prepare
+
+  release-dry-run:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          # release-it derives the next version and the release notes from the tags and commits
+          # reachable from HEAD, so the dry run needs the full history a real release gets.
+          fetch-depth: 0
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Verify pack contents
+        run: yarn verify-pack
+
+      - name: Verify release plan
+        run: yarn release-it --dry-run --ci --no-git.requireUpstream --no-git.push
+
+  build-android:
+    # Pins the status-check name per variant; a matrix would otherwise label them
+    # `build-android (true)` / `build-android (false)`.
+    name: ${{ matrix.checkName }}
+    runs-on: ubuntu-latest
+
+    strategy:
+      # Each architecture is checked independently: one failing build should not hide the other.
+      fail-fast: false
+      matrix:
+        include:
+          # `true` restates the example app's `gradle.properties` default, so both variants
+          # pass the flag explicitly rather than one relying on the default.
+          - checkName: build-android
+            label: Android
+            cacheKey: android
+            newArchEnabled: 'true'
+          - checkName: build-android-new-arch-off
+            label: Android (New Architecture off)
+            cacheKey: android-new-arch-off
+            newArchEnabled: 'false'
+
+    env:
+      TURBO_CACHE_DIR: .turbo/${{ matrix.cacheKey }}
+      ORG_GRADLE_PROJECT_newArchEnabled: ${{ matrix.newArchEnabled }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Cache turborepo for ${{ matrix.label }}
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ env.TURBO_CACHE_DIR }}
+          key: ${{ runner.os }}-turborepo-${{ matrix.cacheKey }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-turborepo-${{ matrix.cacheKey }}-
+
+      - name: Check turborepo cache for ${{ matrix.label }}
+        run: |
+          TURBO_CACHE_STATUS=$(node -p "($(yarn turbo run build:android --cache-dir="${{ env.TURBO_CACHE_DIR }}" --dry=json)).tasks.find(t => t.task === 'build:android').cache.status")
+
+          if [[ $TURBO_CACHE_STATUS == "HIT" ]]; then
+            echo "turbo_cache_hit=1" >> $GITHUB_ENV
+          fi
+
+      - name: Install JDK
+        if: env.turbo_cache_hit != 1
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Finalize Android SDK
+        if: env.turbo_cache_hit != 1
+        run: |
+          /bin/bash -c "yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null"
+
+      - name: Cache Gradle
+        if: env.turbo_cache_hit != 1
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/wrapper
+            ~/.gradle/caches
+          key: ${{ runner.os }}-gradle-${{ hashFiles('example/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Build example for ${{ matrix.label }}
+        env:
+          JAVA_OPTS: "-XX:MaxHeapSize=6g"
+        run: |
+          yarn turbo run build:android --cache-dir="${{ env.TURBO_CACHE_DIR }}"
+
+  build-ios:
+    # Pins the status-check name per variant; a matrix would otherwise label them
+    # `build-ios (1)` / `build-ios (0)`.
+    name: ${{ matrix.checkName }}
+    runs-on: macos-latest
+
+    strategy:
+      # Each architecture is checked independently: one failing build should not hide the other.
+      fail-fast: false
+      matrix:
+        include:
+          # `1` is what `pod install` exports for itself when the New Architecture is on.
+          - checkName: build-ios
+            label: iOS
+            cacheKey: ios
+            newArchEnabled: '1'
+          - checkName: build-ios-new-arch-off
+            label: iOS (New Architecture off)
+            cacheKey: ios-new-arch-off
+            newArchEnabled: '0'
+
+    env:
+      XCODE_VERSION: 26
+      TURBO_CACHE_DIR: .turbo/${{ matrix.cacheKey }}
+      RCT_USE_RN_DEP: 1
+      RCT_USE_PREBUILT_RNCORE: 1
+      RCT_NEW_ARCH_ENABLED: ${{ matrix.newArchEnabled }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Cache turborepo for ${{ matrix.label }}
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ env.TURBO_CACHE_DIR }}
+          key: ${{ runner.os }}-turborepo-${{ matrix.cacheKey }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-turborepo-${{ matrix.cacheKey }}-
+
+      - name: Check turborepo cache for ${{ matrix.label }}
+        run: |
+          TURBO_CACHE_STATUS=$(node -p "($(yarn turbo run build:ios --cache-dir="${{ env.TURBO_CACHE_DIR }}" --dry=json)).tasks.find(t => t.task === 'build:ios').cache.status")
+
+          if [[ $TURBO_CACHE_STATUS == "HIT" ]]; then
+            echo "turbo_cache_hit=1" >> $GITHUB_ENV
+          fi
+
+      - name: Use appropriate Xcode version
+        if: env.turbo_cache_hit != 1
+        uses: maxim-lobanov/setup-xcode@60606e260d2fc5762a71e64e74b2174e8ea3c8bd # v1.6.0
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      - name: Install cocoapods
+        if: env.turbo_cache_hit != 1
+        run: |
+          cd example
+          bundle install
+          bundle exec pod repo update --verbose
+          bundle exec pod install --project-directory=ios
+
+      - name: Build example for ${{ matrix.label }}
+        run: |
+          yarn turbo run build:ios --cache-dir="${{ env.TURBO_CACHE_DIR }}"

@@ -1,0 +1,49 @@
+# Publishes through npm trusted publishing (OIDC): no npm token is stored anywhere. It requires
+# this repo and workflow file to be registered as a trusted publisher on the package's npm
+# settings page, a one-time manual step for whoever holds org npm publish rights (see
+# CONTRIBUTING.md). Until then the version bump, git tag and GitHub release still happen and only
+# the final `npm publish` fails, leaving a tagged version that was never published.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  # Lets npm exchange the workflow's OIDC token for a short-lived publish token and sign the
+  # provenance attestation.
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Build package
+        run: yarn prepare
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      # Trusted publishing needs npm >= 11.5.1. The Node version in .nvmrc bundles a newer one;
+      # fail here, before anything is tagged, if that ever stops being true.
+      - name: Check npm version
+        run: |
+          npm --version
+          node -e "const [a, b, c] = process.argv[1].split('.').map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)" "$(npm --version)" \
+            || { echo "npm >= 11.5.1 is required for trusted publishing" >&2; exit 1; }
+
+      - name: Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: yarn release-it --ci
