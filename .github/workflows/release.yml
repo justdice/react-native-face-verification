@@ -1,8 +1,8 @@
 # Publishes through npm trusted publishing (OIDC): no npm token is stored anywhere. It requires
 # this repo and workflow file to be registered as a trusted publisher on the package's npm
 # settings page, a one-time manual step for whoever holds org npm publish rights (see
-# CONTRIBUTING.md). Until then the version bump, git tag and GitHub release still happen and only
-# the final `npm publish` fails, leaving a tagged version that was never published.
+# CONTRIBUTING.md). Until then the run fails at `npm publish`. release-it publishes before it
+# commits, tags, pushes or creates the GitHub release, so a failed run leaves nothing behind.
 name: Release
 
 on:
