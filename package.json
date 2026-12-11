@@ -1,6 +1,6 @@
 {
   "name": "@justdice/react-native-face-verification",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "description": "Portable AWS Amplify Face Liveness (Amazon Rekognition) wrapper for React Native - no app-specific DI, network, or i18n assumptions.",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
