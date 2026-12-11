@@ -7,6 +7,11 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Exact version to release, e.g. 0.2.0. Leave empty to bump from the conventional commits since the last tag.
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -43,7 +48,17 @@ jobs:
           node -e "const [a, b, c] = process.argv[1].split('.').map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)" "$(npm --version)" \
             || { echo "npm >= 11.5.1 is required for trusted publishing" >&2; exit 1; }
 
+      # The input reaches the shell only through env, never interpolated into the script.
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: yarn release-it --ci
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$VERSION" ]; then
+            yarn release-it --ci
+          elif printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            yarn release-it "$VERSION" --ci
+          else
+            echo "version must look like 1.2.3 or 1.2.3-rc.1, got: $VERSION" >&2
+            exit 1
+          fi

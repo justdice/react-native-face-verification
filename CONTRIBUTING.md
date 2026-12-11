@@ -132,6 +132,10 @@ tab (`workflow_dispatch` only — never automatic on push or merge). It builds t
 create a git tag, and publish to npm — with release notes generated from the conventional commit
 history (they land on the GitHub release; no `CHANGELOG.md` file is committed).
 
+The workflow's optional **version** input sets the exact version, e.g.
+`gh workflow run release.yml -f version=0.2.0`. Leave it empty to let `release-it` pick the bump
+from the conventional commits since the last tag.
+
 That workflow publishes through [npm trusted publishing](https://docs.npmjs.com/trusted-publishers)
 (OIDC), with a provenance attestation, so no npm token is stored in the repo or its secrets. It
 needs this repo and `.github/workflows/release.yml` registered as a trusted publisher on the npm
